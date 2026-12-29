@@ -1,5 +1,13 @@
 # frpc 控制台（nsh 版）
 
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+    <img src="docs/screenshot-light.png" alt="frpc 控制台" width="880">
+  </picture>
+</p>
+
 用 [Native Shell (nsh)](https://nsh.dev) 重写的 frp 客户端图形管理工具：
 单一 TSX 代码库，Windows 上以 Win32/Direct2D 原生渲染，无 WebView、无 Node、无 Rust 工具链依赖。
 
