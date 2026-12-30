@@ -1,0 +1,46 @@
+name: Release
+
+# 推送 v* 标签时构建并发布到 GitHub Releases（也可在 Actions 页手动触发）
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install nsh
+        shell: pwsh
+        run: |
+          irm https://nsh.dev/install.ps1 | iex
+          "$env:LOCALAPPDATA\nsh\bin" >> $env:GITHUB_PATH
+
+      - name: Check and test
+        shell: pwsh
+        run: |
+          nsh check
+          nsh test
+
+      - name: Package (windows x64)
+        shell: pwsh
+        run: nsh package --target windows
+
+      - name: Stage artifacts
+        shell: pwsh
+        run: |
+          $version = (Get-Content nsh.json -Raw | ConvertFrom-Json).version
+          $zip = Get-ChildItem ".nsh/out" -Filter *.zip | Select-Object -First 1
+          Copy-Item $zip.FullName "frpcclient-$version-windows-x64.zip"
+          Get-ChildItem ".nsh/out" -Filter *.exe | ForEach-Object { $_.FullName }
+
+      - name: Publish to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          files: frpcclient-*-windows-x64.zip
+          generate_release_notes: true
