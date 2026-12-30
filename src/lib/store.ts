@@ -24,7 +24,7 @@ import { sampleProfile, newProxyTemplate, sanitizeName, validateProfile, type Pr
 import {
   clearFrpcAutostart,
   createDetached,
-  dataDir,
+  dataDirAbsolute,
   detectFrpcExe,
   findFrpcProcesses,
   setFrpcAutostart,
@@ -61,6 +61,7 @@ export const currentProfile = signal("default");
 export const profileData = signal<ProfileData>({});
 export const status = signal<Status>({ running: false, pid: 0, external: false, externalPids: [] });
 export const saveNote = signal("");
+export const dataDirDisplay = signal("");
 export const logs = signal<LogLine[]>([]);
 
 const LOG_MAX_LINES = 5000;
@@ -110,6 +111,7 @@ async function bootedRecently(): Promise<boolean> {
 
 export async function boot(): Promise<void> {
   const s = await loadSettings();
+  dataDirDisplay.set(await dataDirAbsolute());
 
   // frpc.exe 自动探测
   if (!s.frpcExe || !(await fileExists(s.frpcExe))) {
@@ -349,13 +351,13 @@ export async function start(profile: string, opts: { silent?: boolean } = {}): P
     const pid = await createDetached(exe, ["-c", tomlPath]);
     // 稍候确认进程真的活着（frpc 配置错误会立刻退出）
     await sleep(500);
-    const alive = await findFrpcProcesses(logsDirectory(), 0);
+    const alive = await findFrpcProcesses(await logsDirectory(), 0);
     if (!alive.some((p) => p.pid === pid)) {
       throw new Error("frpc 启动后立即退出，请到日志页查看原因");
     }
     managed.pid = pid;
     managed.profile = profile;
-    startTail(profile);
+    await startTail(profile);
     systemLog(`[系统] 已启动 frpc，profile = ${profile} (pid=${pid})`);
     broadcastStatus();
   } catch (e) {
@@ -377,7 +379,7 @@ export async function stop(): Promise<void> {
   }
   if (external.list.length > 0) {
     // 重新扫描再结束，避免旧 PID 已被系统复用而误杀无关进程
-    const fresh = await findFrpcProcesses(logsDirectory(), 0);
+    const fresh = await findFrpcProcesses(await logsDirectory(), 0);
     const pids = fresh.map((p) => p.pid);
     await terminatePids(pids);
     if (pids.length > 0) {
@@ -420,7 +422,7 @@ export async function scanExternal(): Promise<void> {
   if (scanning) return;
   scanning = true;
   try {
-    const found = await findFrpcProcesses(logsDirectory(), 0);
+    const found = await findFrpcProcesses(await logsDirectory(), 0);
     const pids = found.map((p) => p.pid);
     // 本应用启动的进程已退出
     if (managed.pid !== 0 && !pids.includes(managed.pid)) {
@@ -456,9 +458,9 @@ let tail: {
   timer: ReturnType<typeof setInterval>;
 } | null = null;
 
-function startTail(profile: string): void {
+async function startTail(profile: string): Promise<void> {
   stopTail();
-  const path = join(logsDirectory(), `${sanitizeName(profile)}.log`);
+  const path = join(await logsDirectory(), `${sanitizeName(profile)}.log`);
   tail = {
     profile,
     path,
@@ -575,8 +577,4 @@ let scanTimer: ReturnType<typeof setInterval> | null = null;
 export function startScanLoop(): void {
   if (scanTimer) return;
   scanTimer = setInterval(() => void scanExternal(), SCAN_INTERVAL_MS);
-}
-
-export function dataDirectory(): string {
-  return dataDir();
 }

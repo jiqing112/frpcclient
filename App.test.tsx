@@ -2,6 +2,7 @@
 
 import { expect, test } from "nsh/test";
 import { parse, stringify, TomlDatetime, clean } from "./src/lib/toml";
+import { listProfiles, loadProfile, removeProfile, saveProfile } from "./src/lib/backend";
 
 test("parses scalars, tables and arrays of tables", () => {
   const src = [
@@ -130,4 +131,17 @@ test("round-trips a real-world frpc.toml", () => {
   expect(proxies[0].name).toBe("test-tcp");
   expect(proxies[0].localPort).toBe(22);
   expect(proxies[0].remotePort).toBe(6000);
+});
+
+test("fs grants allow portable profile persistence", async () => {
+  // capabilities.fs 声明后，数据目录（exe 同目录 / 回退数据目录）可写
+  const name = "grant-smoke-test";
+  await saveProfile(name, { serverAddr: "127.0.0.1", serverPort: 7000 });
+  const names = await listProfiles();
+  expect(names).toContain(name);
+  const { data, error } = await loadProfile(name);
+  expect(error).toBeUndefined();
+  expect(data?.serverAddr).toBe("127.0.0.1");
+  await removeProfile(name);
+  expect((await listProfiles())).not.toContain(name);
 });

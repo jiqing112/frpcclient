@@ -5,10 +5,13 @@ import { Scroll, Text, View } from "nsh";
 import type { ScrollRef } from "nsh";
 import { openPath } from "nsh/desktop";
 import { clearLogs, logs } from "../lib/store";
-import { logsDirectory } from "../lib/backend";
 import { Button, Checkbox, errorDialog, Icon } from "../ui";
 
+import { logsDirectory } from "../lib/backend";
+
 const follow = signal(true);
+const logsDir = signal("");
+void logsDirectory().then(logsDir.set);
 
 export function LogsScreen() {
   let scroller: ScrollRef | undefined;
@@ -37,7 +40,7 @@ export function LogsScreen() {
           size="sm"
           variant="outline"
           onPress={() => {
-            void openPath(logsDirectory()).catch((e: Error) => void errorDialog("打开失败", e.message));
+            void openPath(logsDir()).catch((e: Error) => void errorDialog("打开失败", e.message));
           }}
         >
           <Icon name="folder" size={13} />

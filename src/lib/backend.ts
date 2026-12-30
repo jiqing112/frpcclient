@@ -1,5 +1,6 @@
 // 持久化层：settings.json 与 profiles/*.toml 的读写。
-// 文件布局与键名沿用旧版（%APPDATA%\frpcclient），新旧版本可互换使用。
+// 便携模式：数据目录是相对根 "."（exe 同目录，跟随程序）；
+// 目录不可写时由 platform.dataDir() 回退到系统数据目录。
 
 import fs from "fs/promises";
 import { join } from "path";
@@ -11,7 +12,7 @@ import {
   sanitizeName,
   type ProfileData,
 } from "./model";
-import { dataDir } from "./platform";
+import { dataDir, dataDirAbsolute } from "./platform";
 
 // ---------------------------------------------------------------------------
 // settings.json（沿用旧版下划线键名）
@@ -39,12 +40,12 @@ export const defaultSettings: SettingsData = {
   frpcAutostartProfile: "",
 };
 
-function settingsPath(): string {
-  return join(dataDir(), "settings.json");
+async function settingsPath(): Promise<string> {
+  return join(await dataDir(), "settings.json");
 }
 
 export async function loadSettings(): Promise<SettingsData> {
-  const raw = await fs.readFile(settingsPath(), "utf8").catch(() => null);
+  const raw = await fs.readFile(await settingsPath(), "utf8").catch(() => null);
   if (!raw) return { ...defaultSettings };
   let m: Record<string, unknown>;
   try {
@@ -78,40 +79,43 @@ export async function saveSettings(v: SettingsData): Promise<void> {
     frpc_autostart: v.frpcAutostart,
     frpc_autostart_profile: v.frpcAutostartProfile,
   };
-  await fs.mkdir(dataDir(), { recursive: true });
-  await fs.writeFile(settingsPath(), JSON.stringify(body, null, 2));
+  await fs.mkdir(await dataDir(), { recursive: true });
+  await fs.writeFile(await settingsPath(), JSON.stringify(body, null, 2));
 }
 
 // ---------------------------------------------------------------------------
 // profiles/*.toml
 // ---------------------------------------------------------------------------
 
-function profilesDir(): string {
-  return join(dataDir(), "profiles");
+async function profilesDir(): Promise<string> {
+  return join(await dataDir(), "profiles");
 }
 
-function logsDir(): string {
-  return join(dataDir(), "logs");
+async function logsDir(): Promise<string> {
+  return join(await dataDir(), "logs");
 }
 
-function profilePath(name: string): string {
-  return join(profilesDir(), `${sanitizeName(name)}.toml`);
+/** 日志目录的绝对路径（frpc 命令行、外部进程识别、打开目录用）。 */
+export async function logsDirectory(): Promise<string> {
+  return join(await dataDirAbsolute(), "logs");
 }
 
-function frpcLogPath(name: string): string {
-  return join(logsDir(), `${sanitizeName(name)}.log`);
+async function profilePath(name: string): Promise<string> {
+  return join(await profilesDir(), `${sanitizeName(name)}.toml`);
 }
 
-export function logsDirectory(): string {
-  return logsDir();
+/** frpc 自身日志文件的绝对路径（frpc 要求 log.to 是绝对路径）。 */
+async function frpcLogPath(name: string): Promise<string> {
+  return join(await dataDirAbsolute(), "logs", `${sanitizeName(name)}.log`);
 }
 
 /** 列出全部 profile 名（保证 default 存在）。 */
 export async function listProfiles(): Promise<string[]> {
-  await fs.mkdir(profilesDir(), { recursive: true });
+  const dir = await profilesDir();
+  await fs.mkdir(dir, { recursive: true });
   let entries: string[] = [];
   try {
-    const dirents = await fs.readdir(profilesDir());
+    const dirents = await fs.readdir(dir);
     entries = dirents.filter((f) => f.toLowerCase().endsWith(".toml")).map((f) => f.slice(0, -5));
   } catch {
     entries = [];
@@ -125,7 +129,7 @@ export async function listProfiles(): Promise<string[]> {
 
 /** 读取一个 profile；缺失时返回带示例代理的模板，解析失败返回错误信息。 */
 export async function loadProfile(name: string): Promise<{ data?: ProfileData; error?: string }> {
-  const path = profilePath(name);
+  const path = await profilePath(name);
   const raw = await fs.readFile(path, "utf8").catch(() => null);
   if (raw === null) return { data: sampleProfile() };
   let table: TomlTable;
@@ -139,12 +143,12 @@ export async function loadProfile(name: string): Promise<{ data?: ProfileData; e
 
 /** 写入 profile（先剔除空值）。 */
 export async function saveProfile(name: string, data: ProfileData): Promise<void> {
-  await fs.mkdir(profilesDir(), { recursive: true });
-  await fs.writeFile(profilePath(name), stringify(data as TomlTable));
+  await fs.mkdir(await profilesDir(), { recursive: true });
+  await fs.writeFile(await profilePath(name), stringify(data as TomlTable));
 }
 
 export async function removeProfile(name: string): Promise<void> {
-  await fs.unlink(profilePath(name)).catch(() => {});
+  await fs.unlink(await profilePath(name)).catch(() => {});
 }
 
 /** 读取配置里的 frps 地址（侧栏用）。 */
@@ -172,11 +176,13 @@ export async function exportProfile(name: string, dstPath: string): Promise<void
 export async function materializeRuntime(name: string): Promise<string> {
   const { data, error } = await loadProfile(name);
   if (error || !data) throw new Error(error ?? `配置 ${name} 不存在`);
-  const logTo = frpcLogPath(name);
+  const logTo = await frpcLogPath(name);
   const log = (data.log ??= {});
   log.to = logTo;
-  await fs.mkdir(logsDir(), { recursive: true });
-  const outPath = join(logsDir(), `${sanitizeName(name)}.runtime.toml`);
+  const outDir = await logsDir();
+  await fs.mkdir(outDir, { recursive: true });
+  const outPath = join(outDir, `${sanitizeName(name)}.runtime.toml`);
   await fs.writeFile(outPath, stringify(data as TomlTable));
-  return outPath;
+  // frpc 的 -c 参数与注册表自启需要绝对路径
+  return join(await dataDirAbsolute(), "logs", `${sanitizeName(name)}.runtime.toml`);
 }

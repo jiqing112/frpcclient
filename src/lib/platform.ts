@@ -1,15 +1,66 @@
-// 操作系统层：路径、PowerShell/WMI 进程操作、注册表自启、frpc.exe 探测。
-// 仅面向 Windows 10/11 设计（与旧版一致）；其余平台只是不可用，不会误操作。
+// 操作系统层：便携数据目录（exe 同目录）、PowerShell/WMI 进程操作、
+// 注册表自启、frpc.exe 探测。仅面向 Windows 10/11 设计（与旧版一致）。
 
-import process from "process";
+import fs from "fs/promises";
 import { join } from "path";
 import { run } from "process";
 
-/** 应用数据目录（与旧版 Python/Go 版一致：%APPDATA%\frpcclient）。 */
-export function dataDir(): string {
-  const appData = process.env.APPDATA;
-  if (appData) return join(appData, "frpcclient");
-  return process.dataDir ?? ".";
+/**
+ * fs 数据操作的数据目录：相对根 "."。
+ * nsh 把相对 fs 根锚定到应用目录（打包后即 exe 所在目录），配置/日志跟随 exe，
+ * 实现绿色便携。目录不可写（如装进 Program Files）时由 dataDir() 回退到系统数据目录。
+ */
+const FS_ROOT = ".";
+
+/** exe 所在目录的绝对路径（缓存）。WMI 查询 powershell 的父进程得到，任意 cwd 下都可靠。 */
+export async function appDir(): Promise<string> {
+  if (cachedAppDir !== null) return cachedAppDir;
+  try {
+    const { stdout } = await run(
+      "powershell",
+      [
+        "-NoProfile",
+        "-Command",
+        "$p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $PID); $pp = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $p.ParentProcessId); Split-Path -Path $pp.ExecutablePath -Parent",
+      ],
+      { timeoutMs: 20_000 },
+    );
+    const dir = stdout.trim();
+    if (dir) {
+      cachedAppDir = dir;
+      return dir;
+    }
+  } catch {
+    // powershell 不可用时走回退
+  }
+  cachedAppDir = process.dataDir ?? "";
+  return cachedAppDir;
+}
+
+let cachedAppDir: string | null = null;
+let portable: boolean | null = null;
+
+/**
+ * 数据目录（fs 操作用）：exe 目录可写时返回相对根 "."（便携模式），
+ * 否则回退到系统的应用数据目录（%APPDATA%\com.frpcclient.console）。
+ */
+export async function dataDir(): Promise<string> {
+  if (portable === null) {
+    try {
+      const probe = join(FS_ROOT, ".write-test");
+      await fs.writeFile(probe, "1");
+      await fs.unlink(probe);
+      portable = true;
+    } catch {
+      portable = false;
+    }
+  }
+  return portable ? FS_ROOT : (process.dataDir ?? FS_ROOT);
+}
+
+/** 数据目录的绝对路径（展示、打开目录、frpc 命令行等需要绝对路径的场合）。 */
+export async function dataDirAbsolute(): Promise<string> {
+  return (await dataDir()) === FS_ROOT ? appDir() : (process.dataDir ?? FS_ROOT);
 }
 
 /** 转义 PowerShell 单引号字符串。 */
@@ -120,16 +171,14 @@ export async function clearFrpcAutostart(): Promise<void> {
 // ---------------------------------------------------------------------------
 
 export async function detectFrpcExe(): Promise<string> {
-  // 应用启动目录（程序目录放着 frpc.exe 是最常见布局）
+  // exe 同目录（便携布局：frpc.exe 与本程序放在一起）
   try {
-    const { Application } = await import("nsh/desktop");
-    const cwd = Application.launch().cwd;
-    if (cwd) {
-      const candidate = join(cwd, "frpc.exe");
-      if (await exists(candidate)) return candidate;
+    const candidate = join(FS_ROOT, "frpc.exe");
+    if (await isFile(candidate)) {
+      return join(await appDir(), "frpc.exe");
     }
   } catch {
-    // 桌面模块不可用（headless / web）时忽略
+    // 相对根不可用
   }
   try {
     const { stdout } = await run("where", ["frpc.exe"], { timeoutMs: 10_000 });
@@ -141,10 +190,9 @@ export async function detectFrpcExe(): Promise<string> {
   return "";
 }
 
-async function exists(p: string): Promise<boolean> {
+async function isFile(p: string): Promise<boolean> {
   try {
-    const { stat } = await import("fs/promises");
-    return (await stat(p)).isFile();
+    return (await fs.stat(p)).isFile();
   } catch {
     return false;
   }

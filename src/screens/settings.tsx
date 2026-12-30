@@ -3,7 +3,7 @@
 import { Text, View } from "nsh";
 import { FileDialog, openPath } from "nsh/desktop";
 import {
-  dataDirectory,
+  dataDirDisplay,
   saveSettingsAction,
   settings,
   startDetached,
@@ -117,14 +117,14 @@ export function SettingsScreen() {
           size="sm"
           variant="outline"
           onPress={() => {
-            void openPath(dataDirectory()).catch((e: Error) => void errorDialog("打开失败", e.message));
+            void openPath(dataDirDisplay()).catch((e: Error) => void errorDialog("打开失败", e.message));
           }}
         >
           <Icon name="folder" size={13} />
           配置目录
         </Button>
         <Text class="text-xs text-muted-foreground line-clamp-1">
-          {dataDirectory()}
+          {dataDirDisplay()}
         </Text>
       </View>
     </View>

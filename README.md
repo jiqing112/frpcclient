@@ -11,8 +11,9 @@
 用 [Native Shell (nsh)](https://nsh.dev) 重写的 frp 客户端图形管理工具：
 单一 TSX 代码库，Windows 上以 Win32/Direct2D 原生渲染，无 WebView、无 Node、无 Rust 工具链依赖。
 
-与旧版（Python/tkinter、Go/mygo）**数据完全兼容**：直接沿用
-`%APPDATA%\frpcclient\` 下的 `settings.json`（下划线键名）、`profiles\*.toml` 与 `logs\`。
+**绿色便携**：配置文件（`settings.json`、`profiles\*.toml`、`logs\`）默认存放在
+**exe 同目录**，整个目录拷走即完成迁移；目录不可写（如装进 Program Files）时自动
+回退到系统的应用数据目录（`%APPDATA%\com.frpcclient.console`）。
 
 ## 功能
 

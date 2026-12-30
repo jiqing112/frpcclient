@@ -1,13 +1,25 @@
 {
   "name": "frpc 控制台",
   "id": "com.frpcclient.console",
-  "version": "1.0.0",
-  "build": 1,
+  "version": "1.0.1",
+  "build": 2,
   "singleInstance": true,
   "window": {
     "title": "frpc 控制台",
     "defaultSize": { "width": 1120, "height": 740 },
     "minSize": { "width": 980, "height": 640 }
   },
-  "theme": "theme.json"
+  "theme": "theme.json",
+  "capabilities": {
+    "application": true,
+    "picker": true,
+    "windows": true,
+    "fs": {
+      "read": [".", "${dataDir}", "/"],
+      "write": [".", "${dataDir}"]
+    },
+    "process": {
+      "execute": ["powershell", "taskkill", "reg", "where"]
+    }
+  }
 }

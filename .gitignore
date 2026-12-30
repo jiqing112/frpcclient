@@ -1,2 +1,7 @@
 .nsh/
 target/
+
+profiles/
+logs/
+settings.json
+.write-test
